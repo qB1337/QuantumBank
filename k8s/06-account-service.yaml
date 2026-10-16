@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: account-service
+  namespace: app
+  labels:
+    app: account-service
+    app.kubernetes.io/part-of: quantumbank
+    app.kubernetes.io/component: account
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: account-service
+  template:
+    metadata:
+      labels:
+        app: account-service
+        app.kubernetes.io/part-of: quantumbank
+    spec:
+      containers:
+      - name: account-service
+        image: quantumbank/account-service:latest
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8081
+        envFrom:
+        - configMapRef:
+            name: qbank-config
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: qbank-db-creds
+              key: POSTGRES_PASSWORD
+        - name: DATABASE_URL
+          value: "postgresql://qbank:$(POSTGRES_PASSWORD)@postgres.storage:5432/qbank"
+        volumeMounts:
+        - name: rsa-keys
+          mountPath: /etc/quantumbank/keys
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 6
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+      volumes:
+      - name: rsa-keys
+        secret:
+          secretName: qbank-rsa-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: account-service
+  namespace: app
+  labels:
+    app: account-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  selector:
+    app: account-service
+  ports:
+  - port: 8081
+    targetPort: 8081

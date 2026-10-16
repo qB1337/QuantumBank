@@ -1,0 +1,59 @@
+# Valori Helm per prometheus-community/kube-prometheus-stack.
+# Installazione:
+#   helm install qbank-monitoring prometheus-community/kube-prometheus-stack \
+#     --namespace monitoring --values k8s/monitoring-values.yaml
+#
+# Alertmanager disabilitato (nessun alerting in questo progetto). Grafana con
+# accesso anonimo (Viewer) e NodePort fisso per la demo. Le dashboard custom
+# si aggiungono con un ConfigMap etichettato "grafana_dashboard: \"1\"" in
+# qualsiasi namespace, caricate automaticamente dal sidecar del chart. Il
+# Pushgateway (non incluso nel chart) ha lo scrape aggiunto qui sotto.
+
+alertmanager:
+  enabled: false
+
+nodeExporter:
+  enabled: true
+
+kubeStateMetrics:
+  enabled: true
+
+prometheus:
+  prometheusSpec:
+    retention: 24h
+    additionalScrapeConfigs:
+      - job_name: 'pushgateway'
+        honor_labels: true
+        static_configs:
+          - targets: ['pushgateway.monitoring.svc.cluster.local:9091']
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+grafana:
+  image:
+    tag: "11.3.0"  # 13.1.0 (default del chart) va in timeout su minikube
+  service:
+    type: NodePort
+    nodePort: 30300
+  grafana.ini:
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi

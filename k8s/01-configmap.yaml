@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qbank-config
+  namespace: app
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+data:
+  REDIS_URL: "redis://redis.messaging:6379"
+  JWT_PRIVATE_KEY_PATH: "/etc/quantumbank/keys/private.pem"
+  JWT_PUBLIC_KEY_PATH: "/etc/quantumbank/keys/public.pem"
+  JWT_EXPIRE_SECONDS: "3600"
+  # Solo notification-service: lista email (separate da virgola) per il
+  # log demo "notification.sent". Vuoto = nessun filtro (logga tutti).
+  DEMO_RECIPIENT_EMAILS: ""

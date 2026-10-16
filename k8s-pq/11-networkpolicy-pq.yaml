@@ -1,0 +1,63 @@
+# NetworkPolicy — isolamento tra i namespace PQ e il resto del cluster, simmetrico
+# a k8s/12-network-policies.yaml: storage-pq/messaging-pq accettano solo da app-pq.
+---
+# app-pq: accetta solo dal namespace "ingress" (dove vive pq-gateway) e dai
+# pod dello stesso namespace. A differenza di "app", non serve un'eccezione
+# per il pod di benchmark: hpa-stress esiste solo per lo stack classico.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-ns-to-app-pq
+  namespace: app-pq
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: ingress
+    - podSelector: {}
+---
+# storage-pq: PostgreSQL-pq accetta connessioni solo da namespace app-pq
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-pq-to-storage-pq
+  namespace: storage-pq
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: app-pq
+---
+# messaging-pq: Redis-pq accetta connessioni solo da namespace app-pq
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-pq-to-messaging-pq
+  namespace: messaging-pq
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: app-pq

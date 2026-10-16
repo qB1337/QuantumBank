@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Ambiente e credenziali
+.env
+*.env
+secrets/
+*.key
+*.pem
+
+# Docker / build
+*.log
+qbank-pq-images.tar.gz
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Kubernetes secrets
+k8s/02-secrets.yaml

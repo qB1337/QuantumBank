@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pq-auth-service
+  namespace: app-pq
+  labels:
+    app: pq-auth-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pq-auth-service
+  template:
+    metadata:
+      labels:
+        app: pq-auth-service
+    spec:
+      containers:
+      - name: pq-auth-service
+        image: quantumbank/auth-service:pq
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: qbank-pq-config
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: qbank-db-creds
+              key: POSTGRES_PASSWORD
+        - name: DATABASE_URL
+          value: "postgresql://qbank:$(POSTGRES_PASSWORD)@postgres.storage-pq:5432/qbank"
+        volumeMounts:
+        - name: mldsa-keys
+          mountPath: /etc/quantumbank/keys
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          failureThreshold: 6
+        # A differenza di k8s/05-auth-service.yaml, è presente la liveness. Lo
+        # stress test ha rivelato un problema (demo/benchmark.py
+        # --mode hpa-stress) ma gira solo sullo stack classico, mai su questo.
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 40
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 150m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+      volumes:
+      - name: mldsa-keys
+        secret:
+          secretName: qbank-mldsa-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pq-auth-service
+  namespace: app-pq
+  labels:
+    app: pq-auth-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  selector:
+    app: pq-auth-service
+  ports:
+  - port: 8080
+    targetPort: 8080

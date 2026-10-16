@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pq-notification-service
+  namespace: app-pq
+  labels:
+    app: pq-notification-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pq-notification-service
+  template:
+    metadata:
+      labels:
+        app: pq-notification-service
+    spec:
+      containers:
+      - name: pq-notification-service
+        image: quantumbank/notification-service:pq
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8083
+        envFrom:
+        - configMapRef:
+            name: qbank-pq-config
+        volumeMounts:
+        - name: mldsa-keys
+          mountPath: /etc/quantumbank/keys
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8083
+          initialDelaySeconds: 15
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8083
+          initialDelaySeconds: 40
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+      volumes:
+      - name: mldsa-keys
+        secret:
+          secretName: qbank-mldsa-keys
+      # NON scalare oltre 1 replica: stesso vincolo della versione classica
+      # (k8s/08-notification-service.yaml) -- stato in-memory + consumer fisso.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pq-notification-service
+  namespace: app-pq
+  labels:
+    app: pq-notification-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  selector:
+    app: pq-notification-service
+  ports:
+  - port: 8083
+    targetPort: 8083

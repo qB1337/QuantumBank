@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-service
+  namespace: app
+  labels:
+    app: audit-service
+    app.kubernetes.io/part-of: quantumbank
+    app.kubernetes.io/component: audit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: audit-service
+  template:
+    metadata:
+      labels:
+        app: audit-service
+        app.kubernetes.io/part-of: quantumbank
+    spec:
+      containers:
+      - name: audit-service
+        image: quantumbank/audit-service:latest
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8084
+        envFrom:
+        - configMapRef:
+            name: qbank-config
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: qbank-db-creds
+              key: POSTGRES_PASSWORD
+        - name: DATABASE_URL
+          value: "postgresql://qbank:$(POSTGRES_PASSWORD)@postgres.storage:5432/qbank"
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8084
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 6
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8084
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit-service
+  namespace: app
+  labels:
+    app: audit-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  selector:
+    app: audit-service
+  ports:
+  - port: 8084
+    targetPort: 8084

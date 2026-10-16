@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  namespace: app
+  labels:
+    app: notification-service
+    app.kubernetes.io/part-of: quantumbank
+    app.kubernetes.io/component: notification
+spec:
+  # NON aumentare replicas oltre 1: stato in-memory per-pod + consumer Redis
+  # con nome fisso ("notif-1") in docker/notification-service/app.py --
+  # piu' repliche darebbero risposte incoerenti da GET /.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-service
+  template:
+    metadata:
+      labels:
+        app: notification-service
+        app.kubernetes.io/part-of: quantumbank
+    spec:
+      containers:
+      - name: notification-service
+        image: quantumbank/notification-service:latest
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8083
+        envFrom:
+        - configMapRef:
+            name: qbank-config
+        volumeMounts:
+        - name: rsa-keys
+          mountPath: /etc/quantumbank/keys
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8083
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 6
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8083
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: rsa-keys
+        secret:
+          secretName: qbank-rsa-keys
+---
+# Service necessario per esporre /notifications via Ingress
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+  namespace: app
+  labels:
+    app: notification-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  selector:
+    app: notification-service
+  ports:
+  - port: 8083
+    targetPort: 8083

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<!-- placeholder: "baseUrl" , va sostituito con l'IP pubblico dell'istanza EC2 -->
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>qBank pq — Demo AWS</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, Arial, sans-serif; max-width: 640px; margin: 30px auto; padding: 0 20px; color: #1a1a2e; background: #f7f8fb; }
+  h1 { font-size: 1.4em; }
+  h2 { font-size: 1.05em; margin-top: 1.8em; border-bottom: 2px solid #2e3192; padding-bottom: 4px; }
+  .note { background: #fff3cd; border: 1px solid #ffe69c; border-radius: 6px; padding: 12px 16px; margin: 16px 0; font-size: 0.95em; }
+  .card { background: white; border: 1px solid #ddd; border-radius: 8px; padding: 16px; }
+  label { display: block; font-size: 0.85em; color: #555; margin-top: 8px; }
+  input { width: 100%; padding: 6px 8px; margin-top: 2px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-family: inherit; }
+  button { background: #2e3192; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; margin-top: 12px; font-size: 0.95em; margin-right: 8px; }
+  button:disabled { background: #aaa; cursor: not-allowed; }
+  button:hover:not(:disabled) { background: #23256e; }
+  .status { margin-top: 10px; font-size: 0.9em; }
+  .ok { color: #1a7a3c; }
+  .err { color: #c0392b; }
+  .iban { font-size: 1.3em; font-weight: bold; font-family: Consolas, monospace; background: #eef0fb; padding: 6px 10px; border-radius: 4px; display: inline-block; margin-top: 4px; user-select: all; }
+  pre { background: #1e1e2e; color: #d4d4d4; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 0.8em; max-height: 150px; overflow-y: auto; }
+  #log { background: #1e1e2e; color: #9cdcfe; padding: 12px; border-radius: 8px; height: 220px; overflow-y: auto; font-family: Consolas, monospace; font-size: 0.78em; white-space: pre-wrap; }
+  .baseurl { display: flex; gap: 8px; align-items: center; font-size: 0.85em; }
+  .baseurl input { flex: 1; }
+</style>
+</head>
+<body>
+
+<h1>qBank</h1>
+
+<div class="note" id="localFileWarning" style="display:none">
+  <strong>Prima di iniziare:</strong> il certificato del gateway è autofirmato. Apri <span id="healthzLink"></span>
+  in una nuova scheda, accetta l'avviso "connessione non sicura" una volta, poi torna qui.
+</div>
+
+<input type="hidden" id="baseUrl" value="https://<IP-ISTANZA-EC2>"> <!-- Qui va messo indirizzo istanza EC2 -->
+
+<h2>Registrazione e login</h2>
+<div class="card">
+  <label>Username</label>
+  <input id="regUsername" placeholder="Nome Cognome">
+  <label>Password</label>
+  <input id="regPassword" type="password" placeholder="password">
+  <label>Email</label>
+  <input id="regEmail" placeholder="nome-email@email.it">
+  <button id="btnRegister" onclick="registerAndLogin()">Registrati e accedi</button>
+  <button id="btnBalance" onclick="refreshBalance()" disabled>Aggiorna saldo</button>
+  <div id="my-info" class="status">Non ancora registrato</div>
+</div>
+
+<div class="card" id="ibanBox" style="display:none; text-align:center; margin-top:12px;">
+  <label style="margin:0">Il tuo IBAN</label>
+  <div class="iban" id="ibanDisplay" style="font-size:1.5em; margin:6px 0;">—</div>
+  <div id="balanceDisplay" style="color:#555; font-size:0.95em"></div>
+</div>
+
+<h2>Invia un bonifico</h2>
+<div class="card">
+  <label>IBAN destinatario</label>
+  <input id="toIban" placeholder="IT...">
+  <label>Importo (EUR)</label>
+  <input id="amount" type="number" value="50" min="0.01" step="0.01">
+  <label>Descrizione</label>
+  <input id="description" value="Demo qBank pq su AWS">
+  <button id="btnTransfer" onclick="doTransfer()" disabled>Invia bonifico</button>
+  <div id="transfer-result" class="status"></div>
+</div>
+
+<h2>Notifiche ricevute</h2>
+<div class="card">
+  <button id="btnNotif" onclick="refreshNotifications()" disabled>Aggiorna notifiche</button>
+  <pre id="notif-result">—</pre>
+</div>
+
+<h2>Registro audit</h2>
+<div class="card">
+  <button onclick="refreshAudit()">Aggiorna registro audit</button>
+  <pre id="audit-result">—</pre>
+</div>
+
+<h2>Log richieste HTTP</h2>
+<div id="log"></div>
+
+<script>
+const me = { username: null, password: null, email: null, token: null, iban: null };
+
+function baseUrl() { return document.getElementById('baseUrl').value.replace(/\/$/, ''); }
+
+if (location.protocol !== 'file:') {
+  document.getElementById('baseUrl').value = location.origin;
+} else {
+  document.getElementById('localFileWarning').style.display = 'block';
+}
+document.getElementById('healthzLink').innerHTML =
+  '<a href="' + document.getElementById('baseUrl').value + '/auth/healthz" target="_blank">' +
+  document.getElementById('baseUrl').value + '/auth/healthz</a>';
+
+function logLine(method, path, status, body) {
+  const el = document.getElementById('log');
+  const ts = new Date().toLocaleTimeString();
+  const bodyStr = typeof body === 'string' ? body : JSON.stringify(body);
+  el.textContent += `[${ts}] ${method} ${path} -> ${status}\n${bodyStr}\n\n`;
+  el.scrollTop = el.scrollHeight;
+}
+
+async function api(method, path, token, jsonBody) {
+  const headers = {};
+  if (jsonBody !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  let res, text;
+  try {
+    res = await fetch(baseUrl() + path, {
+      method, headers,
+      body: jsonBody !== undefined ? JSON.stringify(jsonBody) : undefined,
+    });
+    text = await res.text();
+  } catch (e) {
+    logLine(method, path, 'NETWORK ERROR', e.message + ' (certificato accettato?)');
+    throw e;
+  }
+  let body;
+  try { body = JSON.parse(text); } catch { body = text; }
+  logLine(method, path, res.status, body);
+  if (!res.ok) throw new Error((body && body.detail) || ('HTTP ' + res.status));
+  return body;
+}
+
+async function registerAndLogin() {
+  const btn = document.getElementById('btnRegister');
+  const info = document.getElementById('my-info');
+  me.username = document.getElementById('regUsername').value.trim();
+  me.password = document.getElementById('regPassword').value;
+  me.email = document.getElementById('regEmail').value.trim();
+  if (!me.username || !me.password || !me.email) {
+    info.innerHTML = '<span class="err">Compila username, password ed email</span>';
+    return;
+  }
+  btn.disabled = true;
+  try {
+    info.innerHTML = 'Registrazione in corso...';
+    await api('POST', '/auth/register', null, { username: me.username, password: me.password, email: me.email });
+    const login = await api('POST', '/auth/login', null, { username: me.username, password: me.password });
+    me.token = login.token;
+    const bal = await api('GET', '/account/balance', me.token);
+    me.iban = bal.iban;
+    info.innerHTML = `<span class="ok">OK</span> — ${me.username}<br>` +
+      `<small>Firma JWT: ${login.alg}, ${login.token_size_bytes} byte</small>`;
+    showIban(bal);
+    document.getElementById('btnTransfer').disabled = false;
+    document.getElementById('btnBalance').disabled = false;
+    document.getElementById('btnNotif').disabled = false;
+  } catch (e) {
+    info.innerHTML = `<span class="err">Errore: ${e.message}</span>`;
+  }
+  btn.disabled = false;
+}
+
+function showIban(bal) {
+  document.getElementById('ibanBox').style.display = 'block';
+  document.getElementById('ibanDisplay').textContent = bal.iban;
+  document.getElementById('balanceDisplay').textContent = `Saldo: ${bal.balance} ${bal.currency}`;
+}
+
+async function refreshBalance() {
+  const result = document.getElementById('my-info');
+  try {
+    const bal = await api('GET', '/account/balance', me.token);
+    result.innerHTML = `<span class="ok">OK</span> — ${me.username}`;
+    showIban(bal);
+  } catch (e) {
+    result.innerHTML = `<span class="err">Errore: ${e.message}</span>`;
+  }
+}
+
+async function doTransfer() {
+  const result = document.getElementById('transfer-result');
+  const to_iban = document.getElementById('toIban').value.trim();
+  const amount = parseFloat(document.getElementById('amount').value);
+  const description = document.getElementById('description').value;
+  if (!to_iban) { result.innerHTML = '<span class="err">Inserisci l\'IBAN del destinatario</span>'; return; }
+  try {
+    result.innerHTML = 'Invio bonifico...';
+    const res = await api('POST', '/transfer', me.token, { to_iban, amount, description });
+    result.innerHTML = `<span class="ok">Bonifico completato</span> — tx_id ${res.tx_id}<br>` +
+      `Firma ${res.alg}, ${res.signature_size_bytes} byte (${res.signature_preview})`;
+    await refreshBalance();
+  } catch (e) {
+    result.innerHTML = `<span class="err">Errore: ${e.message}</span>`;
+  }
+}
+
+async function refreshNotifications() {
+  const el = document.getElementById('notif-result');
+  try {
+    const res = await api('GET', '/notifications/', me.token);
+    el.textContent = JSON.stringify(res, null, 2);
+  } catch (e) {
+    el.textContent = 'Errore: ' + e.message;
+  }
+}
+
+async function refreshAudit() {
+  const el = document.getElementById('audit-result');
+  try {
+    const res = await api('GET', '/audit/events', null);
+    el.textContent = JSON.stringify(res, null, 2);
+  } catch (e) {
+    el.textContent = 'Errore: ' + e.message;
+  }
+}
+</script>
+</body>
+</html>

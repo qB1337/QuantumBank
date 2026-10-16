@@ -1,0 +1,89 @@
+# NetworkPolicy — isolamento tra namespace (modello a negazione predefinita).
+# Gateway in "ingress"; "app" accetta solo da "ingress"; "storage"/"messaging" solo da "app".
+---
+# ingress: protegge il gateway. La regola vale per il traffico interno (pod
+# dello stesso namespace + pod di benchmark); il NodePort esterno non e' filtrato.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-benchmark-to-ingress
+  namespace: ingress
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector: {}
+    - namespaceSelector: {}
+      podSelector:
+        matchLabels:
+          role: qbank-benchmark
+---
+# app: i cinque microservizi accettano solo dal namespace "ingress" (dove vive il
+# gateway) e dai pod dello stesso namespace app.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-ns-to-app
+  namespace: app
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: ingress
+    - podSelector: {}
+    # Pod effimero di benchmark (demo/benchmark.py --mode hpa-stress): bypassa
+    # il gateway per colpire i microservizi direttamente, da qualsiasi namespace.
+    - namespaceSelector: {}
+      podSelector:
+        matchLabels:
+          role: qbank-benchmark
+---
+# storage: PostgreSQL accetta connessioni solo dal namespace "app"
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-to-storage
+  namespace: storage
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: app
+---
+# messaging: Redis accetta connessioni solo dal namespace "app"
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-to-messaging
+  namespace: messaging
+  labels:
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: app

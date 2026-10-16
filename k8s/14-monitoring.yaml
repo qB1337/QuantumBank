@@ -1,0 +1,206 @@
+# Prometheus/Grafana arrivano dal chart Helm "kube-prometheus-stack" (vedi
+# monitoring-values.yaml). Qui resta solo il Pushgateway, che il chart non
+# include: riceve i risultati one-shot di demo/benchmark.py.
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pushgateway
+  namespace: monitoring
+  labels:
+    app: pushgateway
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pushgateway
+  template:
+    metadata:
+      labels:
+        app: pushgateway
+        app.kubernetes.io/part-of: quantumbank
+    spec:
+      containers:
+      - name: pushgateway
+        image: prom/pushgateway:v1.9.0
+        ports:
+        - containerPort: 9091
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pushgateway
+  namespace: monitoring
+  labels:
+    app: pushgateway
+spec:
+  selector:
+    app: pushgateway
+  ports:
+  - port: 9091
+    targetPort: 9091
+
+# Dashboard Grafana: il sidecar del chart carica da solo ogni ConfigMap
+# etichettato "grafana_dashboard: \"1\"", in qualsiasi namespace.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  tls-compare.json: |
+    {
+      "title": "qBank -- TLS Classico vs Post-Quantum",
+      "uid": "qbank-tls-compare",
+      "schemaVersion": 39,
+      "timezone": "browser",
+      "refresh": "30s",
+      "panels": [
+        {
+          "id": 1,
+          "title": "Latenza handshake -- media (classico vs pq)",
+          "type": "stat",
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+          "targets": [
+            {
+              "expr": "qbank_tls_handshake_seconds{stat=\"avg\"}",
+              "legendFormat": "{{gateway}}"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+        },
+        {
+          "id": 2,
+          "title": "Costo CPU durante gli handshake (classico vs pq, in core)",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+          "targets": [
+            {
+              "expr": "sum by (container) (rate(container_cpu_usage_seconds_total{namespace=\"ingress\", pod=~\"classic-gateway-.*|pq-gateway-.*\"}[1m]))",
+              "legendFormat": "{{container}}"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+        },
+        {
+          "id": 3,
+          "title": "Firme al secondo (RSA-4096 vs ML-DSA-65)",
+          "type": "stat",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+          "targets": [
+            {
+              "expr": "qbank_sign_ops_per_second{op=\"sign\"}",
+              "legendFormat": "{{gateway}}"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+        },
+        {
+          "id": 4,
+          "title": "Verifiche al secondo (RSA-4096 vs ML-DSA-65)",
+          "type": "stat",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+          "targets": [
+            {
+              "expr": "qbank_sign_ops_per_second{op=\"verify\"}",
+              "legendFormat": "{{gateway}}"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+        },
+        {
+          "id": 5,
+          "title": "Dimensione chiavi su disco, privata e pubblica (RSA-4096 vs ML-DSA-65)",
+          "type": "stat",
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+          "targets": [
+            {
+              "expr": "qbank_key_file_bytes{key=~\"private|public\"}",
+              "legendFormat": "{{gateway}} {{key}}"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] }
+        }
+      ]
+    }
+# I pannelli non specificano un datasource: usano quello di default, gia'
+# il Prometheus del chart.
+
+# Dashboard stress test HPA: solo stack classico (l'unico con HPA). CPU e
+# memoria per pod (non sommate), per vedere il carico dividersi tra le repliche.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-hpa-stress
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  hpa-stress.json: |
+    {
+      "title": "qBank -- Stress Test (HPA)",
+      "uid": "qbank-hpa-stress",
+      "schemaVersion": 39,
+      "timezone": "browser",
+      "refresh": "10s",
+      "panels": [
+        {
+          "id": 1,
+          "title": "Numero di pod",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+          "targets": [
+            {
+              "expr": "kube_deployment_status_replicas{namespace=\"app\", deployment=\"transfer-service\"}",
+              "legendFormat": "repliche attive"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": { "lineInterpolation": "stepAfter" }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 2,
+          "title": "CPU per pod",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+          "targets": [
+            {
+              "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"app\", pod=~\"transfer-service-.*\"}[2m]))",
+              "legendFormat": "{{pod}}"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+        },
+        {
+          "id": 3,
+          "title": "Memoria per pod",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+          "targets": [
+            {
+              "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"app\", pod=~\"transfer-service-.*\"})",
+              "legendFormat": "{{pod}}"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] }
+        }
+      ]
+    }

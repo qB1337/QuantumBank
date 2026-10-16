@@ -1,0 +1,109 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: qbank
+      POSTGRES_USER: qbank
+      POSTGRES_PASSWORD: 123qbankpq
+    volumes:
+      - /data/postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  auth-service:
+    image: <AWS_ACCOUNT_ID>.dkr.ecr.eu-south-1.amazonaws.com/auth-service-pq:latest
+    environment:
+      REDIS_URL: redis://redis:6379
+      MLDSA_PRIVATE_KEY_PATH: /etc/quantumbank/keys/mldsa_private.bin
+      MLDSA_PUBLIC_KEY_PATH: /etc/quantumbank/keys/mldsa_public.bin
+      JWT_EXPIRE_SECONDS: "3600"
+      POSTGRES_PASSWORD: 123qbankpq
+      DATABASE_URL: postgresql://qbank:123qbankpq@postgres:5432/qbank
+    volumes:
+      - ./keys/mldsa_private.bin:/etc/quantumbank/keys/mldsa_private.bin:ro
+      - ./keys/mldsa_public.bin:/etc/quantumbank/keys/mldsa_public.bin:ro
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  account-service:
+    image: <AWS_ACCOUNT_ID>.dkr.ecr.eu-south-1.amazonaws.com/account-service-pq:latest
+    environment:
+      REDIS_URL: redis://redis:6379
+      MLDSA_PRIVATE_KEY_PATH: /etc/quantumbank/keys/mldsa_private.bin
+      MLDSA_PUBLIC_KEY_PATH: /etc/quantumbank/keys/mldsa_public.bin
+      JWT_EXPIRE_SECONDS: "3600"
+      POSTGRES_PASSWORD: 123qbankpq
+      DATABASE_URL: postgresql://qbank:123qbankpq@postgres:5432/qbank
+    volumes:
+      - ./keys/mldsa_private.bin:/etc/quantumbank/keys/mldsa_private.bin:ro
+      - ./keys/mldsa_public.bin:/etc/quantumbank/keys/mldsa_public.bin:ro
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  transfer-service:
+    image: <AWS_ACCOUNT_ID>.dkr.ecr.eu-south-1.amazonaws.com/transfer-service-pq:latest
+    environment:
+      REDIS_URL: redis://redis:6379
+      MLDSA_PRIVATE_KEY_PATH: /etc/quantumbank/keys/mldsa_private.bin
+      MLDSA_PUBLIC_KEY_PATH: /etc/quantumbank/keys/mldsa_public.bin
+      JWT_EXPIRE_SECONDS: "3600"
+      POSTGRES_PASSWORD: 123qbankpq
+      DATABASE_URL: postgresql://qbank:123qbankpq@postgres:5432/qbank
+    volumes:
+      - ./keys/mldsa_private.bin:/etc/quantumbank/keys/mldsa_private.bin:ro
+      - ./keys/mldsa_public.bin:/etc/quantumbank/keys/mldsa_public.bin:ro
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  notification-service:
+    image: <AWS_ACCOUNT_ID>.dkr.ecr.eu-south-1.amazonaws.com/notification-service-pq:latest
+    environment:
+      REDIS_URL: redis://redis:6379
+      MLDSA_PRIVATE_KEY_PATH: /etc/quantumbank/keys/mldsa_private.bin
+      MLDSA_PUBLIC_KEY_PATH: /etc/quantumbank/keys/mldsa_public.bin
+      JWT_EXPIRE_SECONDS: "3600"
+      DEMO_RECIPIENT_EMAILS: ""
+    volumes:
+      - ./keys/mldsa_private.bin:/etc/quantumbank/keys/mldsa_private.bin:ro
+      - ./keys/mldsa_public.bin:/etc/quantumbank/keys/mldsa_public.bin:ro
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  audit-service:
+    image: <AWS_ACCOUNT_ID>.dkr.ecr.eu-south-1.amazonaws.com/audit-service-pq:latest
+    environment:
+      REDIS_URL: redis://redis:6379
+      POSTGRES_PASSWORD: 123qbankpq
+      DATABASE_URL: postgresql://qbank:123qbankpq@postgres:5432/qbank
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  pq-gateway:
+    image: <AWS_ACCOUNT_ID>.dkr.ecr.eu-south-1.amazonaws.com/pq-gateway:latest
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx-pq-gateway.conf:/opt/nginx/nginx-conf/nginx.conf:ro
+      - ./keys/pq-gateway.crt:/certs/tls.crt:ro
+      - ./keys/pq-gateway.key:/certs/tls.key:ro
+      - ./demo.html:/usr/share/qbank-demo/index.html:ro
+    depends_on:
+      - auth-service
+      - account-service
+      - transfer-service
+      - notification-service
+      - audit-service
+    restart: unless-stopped

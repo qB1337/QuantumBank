@@ -1,0 +1,16 @@
+[Unit]
+Description=Ritarda lo spegnimento per dare tempo al backup Lambda/SSM
+DefaultDependencies=no
+Before=shutdown.target reboot.target halt.target
+Conflicts=shutdown.target reboot.target halt.target
+After=amazon-ssm-agent.service docker.service NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+ExecStart=/bin/true
+ExecStop=/bin/sleep 30
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target

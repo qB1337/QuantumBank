@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transfer-service
+  namespace: app
+  labels:
+    app: transfer-service
+    app.kubernetes.io/part-of: quantumbank
+    app.kubernetes.io/component: transfer
+spec:
+  # niente "replicas" qui: e' transfer-hpa (k8s/13-hpa.yaml, minReplicas: 1)
+  # a governare il numero di pod -- specificarlo qui riapplicando il file
+  # farebbe tornare il conteggio a un valore fisso, in conflitto con l'HPA.
+  selector:
+    matchLabels:
+      app: transfer-service
+  template:
+    metadata:
+      labels:
+        app: transfer-service
+        app.kubernetes.io/part-of: quantumbank
+    spec:
+      containers:
+      - name: transfer-service
+        image: quantumbank/transfer-service:latest
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8082
+        envFrom:
+        - configMapRef:
+            name: qbank-config
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: qbank-db-creds
+              key: POSTGRES_PASSWORD
+        - name: DATABASE_URL
+          value: "postgresql://qbank:$(POSTGRES_PASSWORD)@postgres.storage:5432/qbank"
+        volumeMounts:
+        - name: rsa-keys
+          mountPath: /etc/quantumbank/keys
+          readOnly: true
+        # Solo readiness, niente liveness: sotto carico il pool DB satura,
+        # /healthz rallenta e la liveness uccideva il pod scambiando "lento"
+        # per "morto".
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8082
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 150m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+      volumes:
+      - name: rsa-keys
+        secret:
+          secretName: qbank-rsa-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transfer-service
+  namespace: app
+  labels:
+    app: transfer-service
+    app.kubernetes.io/part-of: quantumbank
+spec:
+  selector:
+    app: transfer-service
+  ports:
+  - port: 8082
+    targetPort: 8082

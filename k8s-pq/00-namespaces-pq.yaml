@@ -1,0 +1,26 @@
+# Namespace dedicati all'implementazione post-quantum, separati da
+# app/storage/messaging (stack classico) per un confronto pulito via Grafana.
+# Il namespace "ingress" (condiviso con classic-gateway) e' creato da k8s/00-namespaces.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app-pq
+  labels:
+    name: app-pq
+    app.kubernetes.io/part-of: quantumbank
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storage-pq
+  labels:
+    name: storage-pq
+    app.kubernetes.io/part-of: quantumbank
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: messaging-pq
+  labels:
+    name: messaging-pq
+    app.kubernetes.io/part-of: quantumbank

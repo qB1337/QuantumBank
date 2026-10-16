@@ -1,0 +1,127 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: qbank
+      POSTGRES_USER: qbank
+      POSTGRES_PASSWORD: 123qbank
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qbank"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - qbank-net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - qbank-net
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: ./docker/auth-service
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: postgresql://qbank:123qbank@db:5432/qbank
+      JWT_PRIVATE_KEY_PATH: /etc/quantumbank/keys/private.pem
+      JWT_PUBLIC_KEY_PATH: /etc/quantumbank/keys/public.pem
+      JWT_EXPIRE_SECONDS: "3600"
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - ./keys:/etc/quantumbank/keys:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - qbank-net
+    restart: unless-stopped
+
+  account-service:
+    build:
+      context: ./docker/account-service
+    ports:
+      - "8081:8081"
+    environment:
+      DATABASE_URL: postgresql://qbank:123qbank@db:5432/qbank
+      JWT_PUBLIC_KEY_PATH: /etc/quantumbank/keys/public.pem
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - ./keys:/etc/quantumbank/keys:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - qbank-net
+    restart: unless-stopped
+
+  transfer-service:
+    build:
+      context: ./docker/transfer-service
+    ports:
+      - "8082:8082"
+    environment:
+      DATABASE_URL: postgresql://qbank:123qbank@db:5432/qbank
+      JWT_PRIVATE_KEY_PATH: /etc/quantumbank/keys/private.pem
+      JWT_PUBLIC_KEY_PATH: /etc/quantumbank/keys/public.pem
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - ./keys:/etc/quantumbank/keys:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - qbank-net
+    restart: unless-stopped
+
+  notification-service:
+    build:
+      context: ./docker/notification-service
+    ports:
+      - "8083:8083"
+    environment:
+      REDIS_URL: redis://redis:6379
+      JWT_PUBLIC_KEY_PATH: /etc/quantumbank/keys/public.pem
+      DEMO_RECIPIENT_EMAILS: ""
+    volumes:
+      - ./keys:/etc/quantumbank/keys:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - qbank-net
+    restart: unless-stopped
+
+  audit-service:
+    build:
+      context: ./docker/audit-service
+    ports:
+      - "8084:8084"
+    environment:
+      DATABASE_URL: postgresql://qbank:123qbank@db:5432/qbank
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - qbank-net
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
+networks:
+  qbank-net:
+    driver: bridge
